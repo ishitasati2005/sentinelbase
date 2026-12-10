@@ -1,0 +1,13 @@
+# Pinned for Python 3.12–3.13. Versions were verified against PyPI
+# during Stage 2 setup. Do not upgrade casually without running tests.
+Django==5.2.7
+djangorestframework==3.16.1
+djangorestframework-simplejwt==5.5.1
+django-filter==25.1
+drf-spectacular==0.28.0
+psycopg[binary]==3.2.10
+python-dotenv==1.1.1
+gunicorn==23.0.0
+pytest==8.4.2
+pytest-django==4.11.1
+pytest-cov==7.0.0
