@@ -20,12 +20,7 @@ load_dotenv(BASE_DIR / ".env")
 
 
 def env(name: str, default: str | None = None) -> str:
-    """Read a required-looking environment variable.
-
-    A missing value with no default fails loudly. That is better than
-    silently running with an empty database password.
-    """
-
+    """Read a required-looking environment variable."""
     value = os.environ.get(name, default)
     if value is None or value == "":
         raise ImproperlyConfigured(f"Set the {name} environment variable.")
@@ -44,7 +39,6 @@ def env_list(name: str, default: str = "") -> list[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
-# Each environment module must set SECRET_KEY. Production requires the env var.
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 
 INSTALLED_APPS = [
@@ -54,16 +48,15 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-    # Third-party (wired now so later stages do not reshuffle INSTALLED_APPS)
     "rest_framework",
     "rest_framework_simplejwt.token_blacklist",
     "django_filters",
     "drf_spectacular",
-    # Local apps — explicit AppConfig so Django uses our `label`
     "apps.accounts.apps.AccountsConfig",
     "apps.departments.apps.DepartmentsConfig",
     "apps.access_control.apps.AccessControlConfig",
     "apps.audit.apps.AuditConfig",
+    "apps.authentication.apps.AuthenticationConfig",
 ]
 
 MIDDLEWARE = [
@@ -96,10 +89,6 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-# Custom user MUST be set before the first migrate. Changing AUTH_USER_MODEL
-# later means Django has already created ForeignKeys (admin log, sessions,
-# JWT outstanding tokens) pointing at auth.User. Swapping it then requires
-# a new database or a painful migration rewrite.
 AUTH_USER_MODEL = "accounts.User"
 
 DATABASES = {
@@ -111,10 +100,7 @@ DATABASES = {
         "HOST": env("POSTGRES_HOST", "localhost"),
         "PORT": env("POSTGRES_PORT", "5432"),
         "CONN_MAX_AGE": 60,
-        "OPTIONS": {
-            # Fail fast when Postgres is down instead of hanging on Windows.
-            "connect_timeout": 5,
-        },
+        "OPTIONS": {"connect_timeout": 5},
     }
 }
 
@@ -129,28 +115,30 @@ LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
 USE_I18N = True
 USE_TZ = True
-
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# REST framework is configured now so Stage 3 can add views without
-# revisiting project-wide security defaults. No public API yet.
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework_simplejwt.authentication.JWTAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
-    "DEFAULT_PERMISSION_CLASSES": [
-        "rest_framework.permissions.IsAuthenticated",
-    ],
-    "DEFAULT_FILTER_BACKENDS": [
-        "django_filters.rest_framework.DjangoFilterBackend",
-    ],
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_FILTER_BACKENDS": ["django_filters.rest_framework.DjangoFilterBackend"],
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 20,
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+}
+
+# Short-lived access tokens; refresh rotation plus blacklist makes stolen
+# refresh tokens harder to reuse after a refresh or explicit logout.
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": __import__("datetime").timedelta(minutes=15),
+    "REFRESH_TOKEN_LIFETIME": __import__("datetime").timedelta(days=1),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
+    "AUTH_HEADER_TYPES": ("Bearer",),
 }
 
 SPECTACULAR_SETTINGS = {
@@ -162,8 +150,6 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "0.1.0",
 }
 
-# Privilege checks MUST use apps.access_control.privileges — User.role is
-# the only application-role assignment. user.groups is not consulted.
 SENTINELBASE_ROLE_CODES = {
     "ADMINISTRATOR": "ADMINISTRATOR",
     "IT_TECHNICIAN": "IT_TECHNICIAN",
