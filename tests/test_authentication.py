@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import pytest
+from django.core.cache import cache
+from django.test import override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
 
@@ -110,3 +112,23 @@ def test_logout_rejects_malformed_refresh_token(api_client):
         reverse("authentication:logout"), {"refresh": "not-a-jwt"}, format="json"
     )
     assert response.status_code == 400
+
+
+
+@pytest.mark.django_db
+@override_settings(REST_FRAMEWORK={"DEFAULT_THROTTLE_RATES": {"auth_login": "2/min"}})
+def test_login_is_rate_limited(api_client, administrator_user):
+    cache.clear()
+    payload = {
+        "username": administrator_user.username,
+        "password": "Str0ng-Pass-For-Tests",
+    }
+
+    first = api_client.post(reverse("authentication:login"), payload, format="json")
+    second = api_client.post(reverse("authentication:login"), payload, format="json")
+    third = api_client.post(reverse("authentication:login"), payload, format="json")
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert third.status_code == 429
+    cache.clear()
