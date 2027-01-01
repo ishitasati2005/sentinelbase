@@ -1,167 +1,94 @@
-# SentinelBase — Identity & Access Management (Module 1)
+# SentinelBase — Identity & Access Management
 
-SentinelBase is an **independent learning project**: a Django backend that will grow into an enterprise-style IT operations platform (assets, tickets, departments, audit). This repository currently implements **Stage 2 — Foundation** of the IAM module.
+SentinelBase is an independent learning project: a Django backend that will grow into an enterprise-style IT operations platform (assets, tickets, departments, audit). It is not affiliated with, deployed at, or used by any real defence or government organisation.
 
-It is **not affiliated with, deployed at, or used by any real defence or government organisation**. Workflows are inspired by common enterprise IT administration patterns, not by any employer’s internal systems.
+## Current implementation
 
-## What Stage 2 includes
+- Separate development, production, and test settings; PostgreSQL only.
+- Custom User model, Department and Role models.
+- Administrator, IT Technician and Viewer seeded roles.
+- JWT authentication with login, refresh, logout and current-user endpoints.
+- Refresh-token rotation and blacklist-based revocation.
+- Login endpoint throttling (5 attempts per minute per client IP by default).
+- Automated tests for user model, role privileges and authentication.
 
-- Django project with **separate development, production, and test settings**
-- PostgreSQL as the only application database (SQLite is not used)
-- Custom `User` model **before** the first migration
-- `Department` and `Role` models
-- Three seeded application roles: Administrator, IT Technician, Viewer
-- Privilege helper that treats **`User.role` as the only assignment**, and **ignores inactive roles**
-- Docker Compose for local development
-- Automated tests for the user model and inactive-role behaviour
+## Authentication API
 
-Authentication endpoints (JWT login, refresh, logout) land in **Stage 3**. Do not expect `/api/v1/` to exist yet.
+All endpoints are prefixed with `/api/v1/auth/`.
 
-## Why the custom user model exists on day one
+| Method | Endpoint | Purpose | Authentication |
+| --- | --- | --- | --- |
+| POST | `login/` | Username/password; returns access and refresh tokens plus profile | Public |
+| POST | `refresh/` | Exchange refresh token for a new access token (and rotated refresh token) | Public |
+| POST | `logout/` | Blacklist the supplied refresh token | Refresh token in request body |
+| GET | `me/` | Return the authenticated user's profile | Bearer access token |
 
-Django stores `AUTH_USER_MODEL` inside every foreign key that points at a user (`admin.LogEntry`, sessions, later JWT token tables, future asset assignments). If you migrate once with `auth.User` and change later, old migrations still point at the old table. The usual “fix” is a new database. We set `AUTH_USER_MODEL = "accounts.User"` before the first `migrate`.
+Example login request:
 
-## Application roles vs Django superuser
+```json
+{
+  "username": "admin.user",
+  "password": "your-password"
+}
+```
 
-| Concept | Meaning in this project |
-| --- | --- |
-| `is_superuser` / `is_staff` | Django machinery (admin site, `createsuperuser`) |
-| `User.role` | **Single source of truth** for Administrator / IT Technician / Viewer |
-| `Role.group` | Catalogue of Django permissions that role *would* grant **when active** |
-| `user.groups` | **Not** used for IAM authorization |
+Use the returned access token on protected requests:
 
-`apps.access_control.privileges` never calls `user.has_perm()` and never treats `is_superuser` as Administrator. An **inactive** role grants **no** privileged access, even if the user is still linked to it and even if they were added to extra Groups.
+```
+Authorization: Bearer <access-token>
+```
 
-Deactivating a department or role does not delete rows. `User.department` and `User.role` use `on_delete=PROTECT` so a hard delete fails while people are still assigned.
+Logout request:
 
-## Technology versions (Stage 2)
+```json
+{
+  "refresh": "<refresh-token>"
+}
+```
 
-| Package | Version |
-| --- | --- |
-| Python | 3.12 in Docker; 3.13 is fine locally |
-| Django | 5.2.7 (LTS) |
-| Django REST Framework | 3.16.1 |
-| Simple JWT | 5.5.1 (used from Stage 3) |
-| django-filter | 25.1 |
-| drf-spectacular | 0.28.0 |
-| psycopg | 3.2.10 |
-| pytest / pytest-django | 8.4.2 / 4.11.1 |
-| PostgreSQL | 16 (Compose image) |
+Access tokens expire after 15 minutes. Refresh tokens expire after one day and are rotated on refresh; the previous refresh token is blacklisted. Logout revokes the submitted refresh token. A user profile includes identity, department and assigned role metadata; it does not expose credentials or token contents.
+
+## Authentication is not authorization
+
+A valid JWT proves which user is making a request. It does not grant an IAM role or decide which resources that user may access. Role-based API permission classes and department-scoped access are separate follow-up work. The project continues to treat `User.role` as the only application-role assignment source; Django superuser status and arbitrary Group membership do not silently become an application Administrator role.
 
 ## Local setup
 
-### 1. Copy environment variables
+1. Copy `.env.example` to `.env` and configure the Django secret and PostgreSQL credentials.
+2. Start PostgreSQL (or use Docker Compose).
+3. Install dependencies with `pip install -r requirements.txt`.
+4. Apply migrations, including SimpleJWT blacklist tables:
 
-```powershell
-cd C:\Users\HP\Documents\sentinelbase
-copy .env.example .env
-```
-
-Edit `.env` and set `DJANGO_SECRET_KEY` and `POSTGRES_PASSWORD` to your own values (they can be long random strings for classwork).
-
-### 2. Database
-
-**Option A — Docker Compose** (application + PostgreSQL):
-
-```powershell
-docker compose up --build
-```
-
-Then open `http://127.0.0.1:8000/health/` (should return `{"status":"ok",...}`) and `http://127.0.0.1:8000/admin/`.
-
-**Option B — PostgreSQL on the host**, Python venv for Django:
-
-Create a database matching `.env` (`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`). Then:
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
+```bash
 python manage.py migrate
-python manage.py createsuperuser
 python manage.py runserver
 ```
 
-`createsuperuser` makes a Django superuser. That is **not** the Administrator application role. After Stage 4 you will assign `User.role`. For now you can attach it in the Django admin (`Role` list, then edit the user).
+The health endpoint is `http://127.0.0.1:8000/health/`.
 
-### 3. Tests
+Run tests with PostgreSQL running and the test database configured:
 
-PostgreSQL must be running. Tests use database `sentinelbase_test` by default (see `config/settings/test.py`). Create that database once, or let the same role create it:
-
-```sql
-CREATE DATABASE sentinelbase_test;
-```
-
-```powershell
-.\.venv\Scripts\Activate.ps1
+```bash
 pytest
 ```
 
-### First administrator (Stage 2)
+## Security notes
 
-```powershell
-python manage.py createsuperuser
-python manage.py runserver
-```
-
-In Django admin, set the user’s **Role** to `ADMINISTRATOR`. Until Stage 3 there is no JWT login.
+- Keep `DJANGO_SECRET_KEY` private and use a strong unique value outside tests.
+- Use HTTPS in deployed environments; bearer tokens must not travel over plaintext HTTP.
+- Logout revokes refresh tokens, not already-issued access tokens. Their remaining lifetime is limited to 15 minutes.
+- Login throttling is a best-effort abuse control, not a complete brute-force defence. Multi-worker deployments should configure a shared cache (such as Redis); account lockout policy and MFA are not implemented.
+- Do not treat Django admin access as a substitute for API authorization.
 
 ## Project layout
 
 ```
-config/                 # Django project (settings, URLs, WSGI)
-  settings/
-    base.py             # Shared
-    development.py      # Local DEBUG allowed
-    production.py       # DEBUG forbidden; TLS-oriented cookie flags
-    test.py             # Pytest
+config/                 # Django project settings and URLs
 apps/
   accounts/             # Custom User
   departments/          # Department
-  access_control/       # Role + privilege helper + seed migration
-  audit/                # Placeholder until Stage 5
-tests/
+  access_control/       # Role and privilege helpers
+  authentication/       # JWT API endpoints and serializers
+  audit/                # Placeholder for audit logging
+tests/                  # Automated tests
 ```
-
-## ER diagram (foundation)
-
-```mermaid
-erDiagram
-    User ||--o| Department : "assigned to"
-    User ||--o| Role : "application role (source of truth)"
-    Role ||--|| Group : "permission catalogue"
-    Group ||--o{ Permission : "grants when role is active"
-
-    User {
-        string username UK
-        string email UK
-        bool is_active
-        bool is_staff
-        bool is_superuser
-        int department_id FK
-        int role_id FK
-    }
-    Department {
-        string code UK
-        bool is_active
-    }
-    Role {
-        string code UK
-        bool is_active
-        int group_id FK
-    }
-```
-
-## Security limitations (honest)
-
-- No API authentication yet (Stage 3).
-- Django admin is a privileged UI; protect it. It does not replace future API permission classes.
-- Privilege helper is used by tests; views are not wired to it until Stage 4.
-- Audit logging is not implemented (Stage 5).
-- API throttling is not implemented; even later, throttling is **not** a complete brute-force defence.
-- `docker-compose.yml` publishes PostgreSQL to localhost for developer convenience. `docker-compose.production.yml` removes that port mapping. Neither file is a full production deployment.
-
-## Licence / status
-
-Learning project, Module 1, Stage 2. Not production-ready.
