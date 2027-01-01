@@ -9,6 +9,7 @@ SentinelBase is an independent learning project: a Django backend that will grow
 - Administrator, IT Technician and Viewer seeded roles.
 - JWT authentication with login, refresh, logout and current-user endpoints.
 - Refresh-token rotation and blacklist-based revocation.
+- Login endpoint throttling (5 attempts per minute per client IP by default).
 - Automated tests for user model, role privileges and authentication.
 
 ## Authentication API
@@ -76,7 +77,7 @@ pytest
 - Keep `DJANGO_SECRET_KEY` private and use a strong unique value outside tests.
 - Use HTTPS in deployed environments; bearer tokens must not travel over plaintext HTTP.
 - Logout revokes refresh tokens, not already-issued access tokens. Their remaining lifetime is limited to 15 minutes.
-- Rate limiting, account lockout policy, MFA, audit logging and role-based API permissions are not implemented yet.
+- Login throttling is a best-effort abuse control, not a complete brute-force defence. Multi-worker deployments should configure a shared cache (such as Redis); account lockout policy and MFA are not implemented.
 - Do not treat Django admin access as a substitute for API authorization.
 
 ## Project layout
