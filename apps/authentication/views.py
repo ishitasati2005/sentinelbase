@@ -1,5 +1,6 @@
 from rest_framework import generics, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.response import Response
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
@@ -11,6 +12,8 @@ class LoginView(TokenObtainPairView):
 
     permission_classes = (AllowAny,)
     serializer_class = LoginSerializer
+    throttle_classes = (ScopedRateThrottle,)
+    throttle_scope = "auth_login"
 
 
 class RefreshView(TokenRefreshView):
