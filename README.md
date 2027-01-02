@@ -52,6 +52,17 @@ Access tokens expire after 15 minutes. Refresh tokens expire after one day and a
 
 A valid JWT proves which user is making a request. It does not grant an IAM role or decide which resources that user may access. Role-based API permission classes and department-scoped access are separate follow-up work. The project continues to treat `User.role` as the only application-role assignment source; Django superuser status and arbitrary Group membership do not silently become an application Administrator role.
 
+## Role and permission model
+
+SentinelBase separates its application-level `Role` from Django's built-in `Group` and `Permission` models:
+
+- `User.role` is a foreign key to one SentinelBase `Role`, making it the source of the user's application-role assignment.
+- Each SentinelBase `Role` has a one-to-one link to a Django `Group`.
+- The linked `Group` stores the Django permissions granted by that role. A permission represents an action such as adding, changing, deleting or viewing a model.
+- Arbitrary membership in `User.groups` is not treated as an application-role assignment.
+
+This keeps business role metadata (such as a stable role code and active/inactive status) separate from Django's permission catalogue. The role and permission helper functions provide the current foundation; complete enforcement across API endpoints is still planned work.
+
 ## Local setup
 
 1. Copy `.env.example` to `.env` and configure the Django secret and PostgreSQL credentials.
